@@ -1,22 +1,64 @@
 # Pick & Place UR3
 
-Pick & Place vision system for the UR3 robot arm, it uses MobileNetV2, opencv and sklearn to classify and sort objects.
-This project uses a custom tilting and vibrating plate to move objects around that are stuck together.
+Pick & Place is a vision system for the UR3 robot arm. It uses MobileNetV2, OpenCV, and scikit-learn to find and classify objects, then sends them to the matching bin.
 
+The project uses a custom tilting and vibrating plate to separate objects that are close together or stuck.
+
+## Requirements
+
+- Linux
+- Python 3.10 or 3.11
+- A USB or network camera
+- A compatible UR3 robot
+- A camera background image
+- The camera, robot, plate, and database settings in `settings.conf`
+
+## Install
+
+1. Open a console in the project root.
+2. Create and activate a Python virtual environment.
+3. Install the project:
+
+```bash
+python -m pip install -e .
+```
 
 ## How to run
 
-1. Change the values in `settings.conf` to your liking.
-2. Open a console in the project root.
-3. Run `python -m pip install -e .` to install the project as a module to the active environment.
-4. Run `client start` to start the Pick&Place client.
+1. Review `settings.conf` and change the camera, robot, vision, plate, and bin values for your setup.
+2. Start the application:
+
+```bash
+client start
+```
 
 > [!NOTE]
-> If you ran the client before with other paths set in settings.conf, they will not get automatically deleted.
+> Existing settings and database files are not automatically deleted when paths in `settings.conf` change.
+
+To stop the client, use:
+
+```bash
+client stop
+```
+
+## Settings
+
+The `settings.conf` file contains:
+
+- `file_paths`: locations for the camera settings, database, and model.
+- `camera_config`: camera number, image size, and crop area.
+- `vision_config`: object detection and cluster matching values.
+- `robot_config`: robot IP address and communication port.
+- `plate_config`: plate size in metres.
+- `bin_config`: number of available bins.
 
 ## Documentation
 
-Extensive documentation can be found in the documentation folder.
+- [Camera](documentation/camera.md)
+- [Database](documentation/database.md)
+- [Plate](documentation/plate.md)
+- [Robot](documentation/robot.md)
+- [Vision](documentation/vision.md)
 
 ## License
 

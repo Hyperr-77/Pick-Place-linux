@@ -1,5 +1,4 @@
 import sqlite3
-from numpy import ndarray
 
 class Database():
     """Database class that handles all stored data"""
@@ -103,6 +102,20 @@ class Database():
             cursor.execute("INSERT INTO bin_data (x, y) VALUES (?, ?)", (center_x, center_y))
             return cursor.lastrowid if cursor.lastrowid is not None else 0
 
+    def ensure_bin_count(self, bin_count: int) -> None:
+        """Add unassigned bins until the database contains at least bin_count bins."""
+        if bin_count < 1:
+            raise ValueError("bin_count must be at least 1.")
+
+        with self as cursor:
+            cursor.execute("SELECT COUNT(*) AS count FROM bin_data")
+            missing_count = bin_count - cursor.fetchone()["count"]
+            if missing_count > 0:
+                cursor.executemany(
+                    "INSERT INTO bin_data (x, y) VALUES (NULL, NULL)",
+                    [()] * missing_count,
+                )
+
     def remove_bin(self, bin_id: int) -> bool:
         """Remove a bin from the database with id (bin_id)"""
         with self as cursor:
@@ -115,16 +128,22 @@ class Database():
             cursor.execute("SELECT * FROM bin_data WHERE cluster_id = ?", (cluster_id,))
             return cursor.fetchone()
 
-    def subscribe_bin(self, cluster_id: int) -> int:
+    def subscribe_bin(self, cluster_id: int, max_bin_id: int | None = None) -> int:
         """Subscribe a cluster to a unassigned bin"""
         with self as cursor:
-            cursor.execute("SELECT id FROM bin_data WHERE cluster_id IS NULL")
+            query = "SELECT id FROM bin_data WHERE cluster_id IS NULL"
+            parameters = ()
+            if max_bin_id is not None:
+                query += " AND id <= ?"
+                parameters = (max_bin_id,)
+            query += " ORDER BY id LIMIT 1"
+            cursor.execute(query, parameters)
             bin_row = cursor.fetchone()
             if bin_row is None:
                 return 0
             cursor.execute("UPDATE bin_data SET cluster_id = ? WHERE id = ?", (cluster_id, bin_row["id"]))
-            return bin_row["id"] if cursor.rowcount > 0 else 0
-
+            return bin_row["id"] if cursor.rowcount > 0 else -1
+        
     def unsubscribe_bin(self, cluster_id: int) -> bool:
         """Unsubscribe a cluster from a bin"""
         with self as cursor:

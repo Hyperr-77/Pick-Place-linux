@@ -43,4 +43,6 @@ def segment(image, background, low: int, high: int):
         if stats[stat_index, cv2.CC_STAT_AREA] >= 30:
             segmented_image[connected_image_lab == stat_index] = 255
 
+    cv2.imwrite("temp2.jpg", segmented_image)
+    
     return segmented_image

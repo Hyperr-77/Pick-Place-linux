@@ -104,6 +104,11 @@ class Camera:
         
             capture.release()
             raise RuntimeError(f"Could not open camera {self.current_config.cam_index}")
+        
+        mjpg = cv2.VideoWriter_fourcc(*"MJPG")
+        if not capture.set(cv2.CAP_PROP_FOURCC, mjpg):
+            capture.release()
+            raise RuntimeError("Could not set camera pixel format to MJPG")
 
         for prop, value in (
             (cv2.CAP_PROP_FRAME_WIDTH, self.current_config.cam_width),
@@ -112,6 +117,16 @@ class Camera:
             if not capture.set(prop, value):
                 capture.release()
                 raise RuntimeError(f"Could not set camera property {prop}")
+        
+        actual_width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        actual_height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        requested_size = (self.current_config.cam_width, self.current_config.cam_height)
+        if (actual_width, actual_height) != requested_size:
+            capture.release()
+            raise RuntimeError(
+                f"Camera opened at {actual_width}x{actual_height}, "
+                f"but {requested_size[0]}x{requested_size[1]} was requested"
+            )
 
         Camera.capture = capture
 
