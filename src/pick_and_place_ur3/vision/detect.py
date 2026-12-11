@@ -1,28 +1,28 @@
 import cv2
 import numpy as np
 
-def detect_contours(segmented_image, min_contour_area: int, max_contour_area: int) -> list:
+def detect_contours(segmented_image, min_contour_area: int, max_contour_area: int, min_size: int, max_size: int) -> tuple[list, list]:
     """Detect contours and only return the ones that fit the criteria"""
     contours, _ = cv2.findContours(segmented_image, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
+    rectangles = []
     detected_contours = []
     for contour in contours:
         contour_area = cv2.contourArea(contour)
-        # Exclude contours that are too small or too large
+        rectangle = cv2.minAreaRect(contour)
+        # Exclude contours that have unrealistic contour area
         if contour_area < min_contour_area or contour_area > max_contour_area:
             continue
+        # Exclude contours that have unrealistic size
+        if (
+            not min_size <= rectangle[1][0] <= max_size
+            or not min_size <= rectangle[1][1] <= max_size
+        ):
+            continue
         detected_contours.append(contour)
+        rectangles.append(rectangle)
 
-    return detected_contours
-
-def detect_rectangles(detected_contours: list) -> list:
-    """Detect the smallest possible rectangle for every contour,
-    a rectangle is represented as a center (x,y), size (w,h) and an angle"""
-    rectangles = []
-    for contour in detected_contours:
-        rectangles.append(cv2.minAreaRect(contour))
-
-    return rectangles
+    return detected_contours, rectangles
 
 def calculate_contour_average(contours: list) -> dict[str, int]:
     """Calculate the overall centerpoint of all contours"""

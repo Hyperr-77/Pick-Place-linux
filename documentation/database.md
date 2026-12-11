@@ -52,7 +52,8 @@ The eps value controls how similar a new object must be to belong to a cluster. 
 
 | Method | Description |
 | :--- | :--- |
-| `add_bin(center_x, center_y)` | Adds a bin position and returns its id. |
+| `add_bin(center_x, center_y)` | Adds a bin position in robot-base millimetres and returns its id. |
+| `update_bin_position(bin_id, x, y)` | Updates a bin's robot-base X/Y position in millimetres. |
 | `ensure_bin_count(bin_count)` | Creates empty bins until at least `bin_count` bins exist. |
 | `remove_bin(bin_id)` | Removes a bin by id. |
 | `get_bin(cluster_id)` | Returns the bin assigned to a cluster. |
@@ -60,6 +61,12 @@ The eps value controls how similar a new object must be to belong to a cluster. 
 | `unsubscribe_bin(cluster_id)` | Removes the cluster assignment from its bin. |
 
 An empty bin has no cluster id. `subscribe_bin()` returns `0` when no empty bin is available.
+For RTDE pick-and-place, each bin used by the client must also have non-null
+`x` and `y` values. The client treats them as robot-base coordinates in
+millimetres and converts them to metres for robot motion.
+Use `python -m pick_and_place_ur3.robot.robot --capture-bins` to capture
+successive bin centers from the current TCP pose. Press Enter to capture a bin
+and continue, or enter `q` to stop. Use `--bin-id <id>` to capture one bin.
 
 ## UI image methods
 

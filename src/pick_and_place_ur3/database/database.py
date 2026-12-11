@@ -102,6 +102,15 @@ class Database():
             cursor.execute("INSERT INTO bin_data (x, y) VALUES (?, ?)", (center_x, center_y))
             return cursor.lastrowid if cursor.lastrowid is not None else 0
 
+    def update_bin_position(self, bin_id: int, x: float, y: float) -> bool:
+        """Set a bin's robot-base X/Y position in millimetres."""
+        with self as cursor:
+            cursor.execute(
+                "UPDATE bin_data SET x = ?, y = ? WHERE id = ?",
+                (x, y, bin_id),
+            )
+            return cursor.rowcount == 1
+
     def ensure_bin_count(self, bin_count: int) -> None:
         """Add unassigned bins until the database contains at least bin_count bins."""
         if bin_count < 1:

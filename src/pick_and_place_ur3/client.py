@@ -2,18 +2,15 @@ import cv2
 import numpy as np
 import argparse
 import configparser
-import math
 from pathlib import Path
 from tflite_runtime.interpreter import Interpreter
-
-import time
 
 from .camera import Camera
 from .database import Database
 from .plate import Plate
 from .robot import Robot
 from .vision.segment import segment
-from .vision.detect import detect_contours, detect_rectangles
+from .vision.detect import detect_contours
 from .vision.transform import transform_batch
 from .vision.classify import classify_objects
 
@@ -40,17 +37,16 @@ def start(args) -> None:
     model_path = configured_path("model")
     database_path = configured_path("database")
     camera_config_path = configured_path("camera_config")
+    robot_config_path = configured_path("robot_config")
     database_path.parent.mkdir(parents=True, exist_ok=True)
     camera_config_path.parent.mkdir(parents=True, exist_ok=True)
 
-    robot_config = settings_parser["robot_config"]
     plate_config = settings_parser["plate_config"]
     vision_config = settings_parser["vision_config"]
+
     bin_count = settings_parser["bin_config"].getint("bin_count")
     if bin_count < 1:
         raise ValueError("bin_config.bin_count must be at least 1.")
-
-    
 
     model = Interpreter(
         model_path=str(model_path),
@@ -67,14 +63,22 @@ def start(args) -> None:
         plate_config.getfloat("width"),
     )
     robot = Robot(
-        robot_config["ip"].strip("'\""),
-        robot_config.getint("port"),
+        str(robot_config_path),
     )
+    robot.initialize(settings_path)
+    clearance = robot.config.pick_clearance
 
     try:
+        robot.connect()
+        robot._move(robot.rest_pose[:3], robot.rest_pose[3:])
+        robot._close_gripper()
+        if robot.workplane is None or robot.rest_pose is None:
+            print("No complete robot plate calibration; starting calibration.")
+            robot.get_plane()
         cam.initialize(str(settings_path))
         input_shape = model.get_input_details()[0]["shape"]
         crop_height, crop_width = int(input_shape[1]), int(input_shape[2])
+
 
         print("Waiting for camera calibration...")
         for _ in range(50):
@@ -85,7 +89,6 @@ def start(args) -> None:
 
         print("Start detecting")
         while True:
-            robot.wait_until_ready()
             for _ in range(20):
                 frame = cam.getFrame()
 
@@ -96,19 +99,15 @@ def start(args) -> None:
                 vision_config.getint("high", fallback=255)
             )
 
-            detected = detect_contours(
+            detected, rectangles = detect_contours(
                 segmented,
                 vision_config.getint("min_area", fallback=0),
-                vision_config.getint("max_area", fallback=1000000)
+                vision_config.getint("max_area", fallback=1000000),
+                vision_config.getint("min_size", fallback=0),
+                vision_config.getint("max_size", fallback=1000),
             )
 
-            #print(f"Detected objects: {len(detected)}")
-            rectangles = detect_rectangles(detected)
-
             if len(detected) > 0:
-                #print("Classifying detected objects...")
-                pick_index = 0
-
                 object_crops = []
                 for contour in detected:
                     x, y, width, height = cv2.boundingRect(contour)
@@ -131,53 +130,69 @@ def start(args) -> None:
                 )
 
                 draw_frame(frame, background, segmented, rectangles, classified)
-                ((pixel_x, pixel_y), (width, height), angle) = rectangles[pick_index]
 
-                x, y = plate.pixel_to_position(
-                    pixel_x,
-                    pixel_y,
-                    frame.shape[1],
-                    frame.shape[0],
-                )
-                print(
-                    f"Object data:\ncluster: {classified[pick_index]}\n"
-                    f"width={width:.4f} pixels, height={height:.4f} pixels\n"
-                    f"x={x:.4f} m, y={y:.4f} m\n"
-                    f"angle={angle:.4f} rad"
-                )
+                for pick_index in range(len(classified)):
+                    rectangle = rectangles[pick_index]
+                    (pixel_x, pixel_y), _, _ = rectangle
 
-                if width < height: angle -= 0 # Correct gripper angle
-                if (width > 400) | (height > 400): #| ((width * height) > 70000):
-                    continue
+                    x, y = plate.pixel_to_position(
+                        pixel_x,
+                        pixel_y,
+                        frame.shape[1],
+                        frame.shape[0],
+                    )
 
-                if not (
-                    0.0 <= x <= plate.length
-                    and 0.0 <= y <= plate.width
-                ):
-                    #print(
-                    #    f"Detected object maps outside the plate:\n"
-                    #    f"width={width:.4f} pixels, height={height:.4f} pixels"
-                    #    f"x={x:.4f} m, y={y:.4f} m\n"
-                    #    f"angle={angle:.4f} rad"
-                    #)
-                    time.sleep(1)
-                    continue
+                    if not (
+                        clearance <= x <= (plate.length - clearance)
+                        and clearance <= y <= (plate.width - clearance)
+                    ):
+                        continue
 
-                # Get bin id 
-                bin = database.get_bin(classified[pick_index])
-                if bin == None:
-                    bin_number = database.subscribe_bin(classified[pick_index])
-                    if bin_number == -1: bin_number = bin_count
-                else: bin_number = bin["id"]
+                    pick_angle = plate.pixel_box_angle(
+                        cv2.boxPoints(rectangle),
+                        frame.shape[1],
+                        frame.shape[0],
+                    )
 
-                print(f"Sending object {classified[pick_index]} to bin {bin_number}\n")
-                #print(
-                #    f"Sending object {classified[pick_index]} to bin {bin_number}\n"
-                #    f"width={width:.4f} pixels, height={height:.4f} pixels\n"
-                #    f"x={x:.4f} m, y={y:.4f} m\n"
-                #    f"angle={angle:.4f} rad"
-                #)
-                robot.pick_and_place(x, y, math.radians(angle), bin_number)
+                    # Get bin id
+                    cluster_id = classified[pick_index]
+                    bin_data = database.get_bin(cluster_id)
+                    if bin_data is None:
+                        bin_number = database.subscribe_bin(cluster_id, bin_count)
+                        if bin_number <= 0:
+                            raise RuntimeError(
+                                f"No available bin for cluster {cluster_id}."
+                            )
+                        bin_data = database.get_bin(cluster_id)
+                        if bin_data is None:
+                            raise RuntimeError(
+                                f"Could not load bin {bin_number} for cluster {cluster_id}."
+                            )
+                    else:
+                        bin_number = bin_data["id"]
+
+                    if bin_data["x"] is None or bin_data["y"] is None:
+                        raise ValueError(
+                            f"Bin {bin_number} has no drop coordinates. "
+                            "Set its robot-base X/Y center in the database (millimetres)."
+                        )
+                    drop_x = float(bin_data["x"]) / 1000.0
+                    drop_y = float(bin_data["y"]) / 1000.0
+
+                    print(
+                        f"Picking object {cluster_id} at (x={x:.4f}, y={y:.4f}) m "
+                        f"and dropping at bin {bin_number} "
+                        f"(x={drop_x:.4f}, y={drop_y:.4f}) m"
+                    )
+                    robot.pick_and_place(
+                        x,
+                        y,
+                        drop_x,
+                        drop_y,
+                        pick_angle=pick_angle,
+                    )
+                    break
+
     finally:
         robot.close()
         if Camera.capture is not None:

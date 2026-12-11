@@ -35,6 +35,12 @@ client start
 > [!NOTE]
 > Existing settings and database files are not automatically deleted when paths in `settings.conf` change.
 
+On first startup, robot connection and height settings are copied to the local
+file configured by `file_paths.robot_config`. The saved workplane calibration
+is stored there too. To recalibrate, run
+`python -m pick_and_place_ur3.robot.robot --settings settings.conf` from the
+project root. Update the local robot config file to change saved robot settings.
+
 To stop the client, use:
 
 ```bash
@@ -45,12 +51,14 @@ client stop
 
 The `settings.conf` file contains:
 
-- `file_paths`: locations for the camera settings, database, and model.
+- `file_paths`: locations for the camera and robot settings, database, and model.
 - `camera_config`: camera number, image size, and crop area.
 - `vision_config`: object detection and cluster matching values.
-- `robot_config`: robot IP address and communication port.
+- `robot_config`: initial robot IP address, pick/rest/bin heights, pick
+  clearance, speed, and acceleration.
 - `plate_config`: plate size in metres.
-- `bin_config`: number of available bins.
+- `bin_config`: number of available bins. Each database bin also needs robot-base
+  X/Y coordinates in millimetres.
 
 ## Documentation
 

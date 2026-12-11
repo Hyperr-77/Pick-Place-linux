@@ -41,6 +41,18 @@ class DatabaseBinTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least 1"):
             self.database.ensure_bin_count(0)
 
+    def test_updates_bin_base_frame_position(self):
+        self.add_bins(1)
+
+        self.assertTrue(self.database.update_bin_position(1, 512.0, 275.0))
+        self.assertFalse(self.database.update_bin_position(2, 0.0, 0.0))
+
+        with self.database as cursor:
+            cursor.execute("SELECT x, y FROM bin_data WHERE id = 1")
+            position = cursor.fetchone()
+
+        self.assertEqual((position["x"], position["y"]), (512.0, 275.0))
+
     def test_assigns_bins_to_clusters_then_reuses_last_bin_for_overflow(self):
         self.add_bins(4)
         clusters = [self.add_cluster() for _ in range(5)]

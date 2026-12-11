@@ -59,9 +59,15 @@ def pixel_to_position(
 ```
 
 Converts a position from a camera image into a position on the plate.
+The image's top-left is the plate origin. Horizontal image coordinates map to
+the plate's long-side X (`length`), and vertical image coordinates map to the
+short-side Y (`width`).
 
 * **Returns:**
   * `(x, y)` (`tuple[float, float]`): Plate position in metres.
+
+`pixel_box_angle(corners, image_width, image_height)` returns the detected
+rectangle's long-axis angle relative to plate X, in radians.
 
 ### Example Usage
 
