@@ -2,6 +2,7 @@ import math
 from ast import literal_eval
 from configparser import ConfigParser
 from dataclasses import MISSING, dataclass
+from pathlib import Path
 from typing import get_args, get_origin, get_type_hints
 
 from rtde_control import RTDEControlInterface
@@ -90,27 +91,37 @@ class Robot:
         except KeyError:
             print("Saved config is invalid, using default config")
             self.load_config(default_config_path)
+            self.save_config(self.current_config)
+        else:
+            if self.config_parser.sections() != ["robot_config"]:
+                self.save_config(self.current_config)
 
     def save_config(self, config: RobotConfig) -> None:
         """Save the current robot configuration to the config file"""
         config.validate()
-        self.config_parser["robot_config"] = {
+        Path(self.config_path).parent.mkdir(parents=True, exist_ok=True)
+        config_parser = ConfigParser()
+        config_parser["robot_config"] = {
             key: str(getattr(config, key)) for key in RobotConfig.__dataclass_fields__
         }
 
         with open(self.config_path, "w") as f:
-            self.config_parser.write(f)
+            config_parser.write(f)
+        self.config_parser = config_parser
 
     def load_config(self, config_path: str) -> None:
         """Validate and load the saved robot configuration"""
-        self.config_parser.read(config_path)
-        config = self.config_parser["robot_config"]
+        config_parser = ConfigParser()
+        if not config_parser.read(config_path):
+            raise KeyError(f"Could not read robot config: {config_path}")
+        config = config_parser["robot_config"]
 
         if config is None:
             raise KeyError("Tried to load robot config but it doesn't exist.")
 
         self.current_config = RobotConfig(dict(config.items()))
         self.current_config.validate()
+        self.config_parser = config_parser
 
         if self.gripper:
             self.gripper.set_force(self.current_config.gripper_force)
@@ -154,6 +165,7 @@ class Robot:
         self._move(pick_rest_pose)
         self._move(plate_rest_pose)
         self._move(bin_rest_pose)
+        print(bin_pose)
         self._move(bin_pose)
         self._open_gripper()
         self._move(bin_rest_pose)
@@ -204,7 +216,7 @@ class Robot:
         handedness = self.current_config.plate_handedness
 
         y *= handedness
-        total_angle = plate_angle + (angle * handedness)
+        total_angle = plate_angle + (angle * handedness) + math.pi / 2
 
         p_x = o_x + x * math.cos(plate_angle) - y * math.sin(plate_angle)
         p_y = o_y + x * math.sin(plate_angle) + y * math.cos(plate_angle)

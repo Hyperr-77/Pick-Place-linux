@@ -64,9 +64,10 @@ An empty bin has no cluster id. `subscribe_bin()` returns `0` when no empty bin 
 For RTDE pick-and-place, each bin used by the client must also have non-null
 `x` and `y` values. The client treats them as robot-base coordinates in
 millimetres and converts them to metres for robot motion.
-Use `python -m pick_and_place_ur3.robot.robot --capture-bins` to capture
-successive bin centers from the current TCP pose. Press Enter to capture a bin
-and continue, or enter `q` to stop. Use `--bin-id <id>` to capture one bin.
+Run `client add_bins` to capture successive bin centers from the current TCP
+pose. Press Enter to capture a bin and continue, or enter `q` to stop. The TCP
+pose is reported in metres, but the captured X/Y values are stored in the
+database in millimetres.
 
 ## UI image methods
 

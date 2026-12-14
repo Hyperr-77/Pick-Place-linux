@@ -91,6 +91,15 @@ class Database:
             cursor.execute("DELETE FROM clusters WHERE id = ?", (cluster_id,))
             return cursor.rowcount > 0
 
+    def remove_all_clusters(self) -> None:
+        """Remove all clusters and UI images, while keeping all bins unsubscribed."""
+        with self as cursor:
+            cursor.execute("UPDATE bin_data SET cluster_id = NULL")
+            cursor.execute(
+                "DELETE FROM ui_data WHERE cluster_id IN (SELECT id FROM clusters)"
+            )
+            cursor.execute("DELETE FROM clusters")
+
     def get_cluster(self, cluster_id: int) -> sqlite3.Row:
         """Get cluster with id: (cluster_id)"""
         with self as cursor:
@@ -118,7 +127,7 @@ class Database:
             return cursor.lastrowid if cursor.lastrowid is not None else 0
 
     def update_bin_position(self, bin_id: int, x: float, y: float) -> bool:
-        """Set a bin's robot-base X/Y position in millimetres."""
+        """Set a bin's robot-base X/Y position in millimeters."""
         with self as cursor:
             cursor.execute(
                 "UPDATE bin_data SET x = ?, y = ? WHERE id = ?",

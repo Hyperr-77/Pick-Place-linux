@@ -21,6 +21,25 @@ class DatabaseBinTests(unittest.TestCase):
     def add_cluster(self):
         return self.database.add_cluster(b"features", 0.5)
 
+    def test_removes_all_clusters_and_associated_data(self):
+        self.add_bins(3)
+        cluster_ids = [self.add_cluster(), self.add_cluster()]
+        for cluster_id in cluster_ids:
+            self.database.subscribe_bin(cluster_id)
+            self.database.add_ui(cluster_id, b"previous", b"full", b"background")
+
+        self.database.remove_all_clusters()
+
+        with self.database as cursor:
+            cursor.execute("SELECT COUNT(*) FROM clusters")
+            cluster_count = cursor.fetchone()[0]
+            cursor.execute("SELECT COUNT(*) FROM bin_data")
+            bin_count = cursor.fetchone()[0]
+            cursor.execute("SELECT COUNT(*) FROM ui_data")
+            ui_count = cursor.fetchone()[0]
+
+        self.assertEqual((cluster_count, bin_count, ui_count), (0, 1, 0))
+
     def test_ensures_configured_bin_count_without_duplicating_existing_bins(self):
         self.add_bins(2)
         self.database.ensure_bin_count(4)

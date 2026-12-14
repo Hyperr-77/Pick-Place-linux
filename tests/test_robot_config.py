@@ -1,4 +1,6 @@
+import configparser
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +55,45 @@ class RobotConfigTests(unittest.TestCase):
             robot.current_config.plate_pose, (1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
         )
         self.assertEqual(robot.current_config.plate_origin, (0.1, 0.2))
+
+    def test_initializing_from_defaults_writes_only_robot_section(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            settings_path = directory / "settings.conf"
+            settings_path.write_text(
+                "[camera_config]\ncam_index = 0\n"
+                "[robot_config]\n"
+                "ip = 127.0.0.1\npick_clearance = 0.04\nspeed = 0.1\n"
+                "acceleration = 0.2\ngripper_force = 1\ngripper_speed = 100\n"
+                "gripper_open_size = 35\n"
+                "[vision_config]\nlow = 30\n",
+                encoding="utf-8",
+            )
+            config_path = directory / "robot.ini"
+            robot = Robot(str(config_path), str(settings_path))
+
+            parser = configparser.ConfigParser()
+            parser.read(config_path)
+            self.assertEqual(parser.sections(), ["robot_config"])
+
+    def test_initializing_cleans_other_sections_from_saved_config(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            config_path = directory / "robot.ini"
+            config_path.write_text(
+                "[robot_config]\n"
+                "ip = 192.168.1.10\npick_clearance = 0.04\nspeed = 0.1\n"
+                "acceleration = 0.2\ngripper_force = 1\ngripper_speed = 100\n"
+                "gripper_open_size = 35\n"
+                "[camera_config]\ncam_index = 0\n",
+                encoding="utf-8",
+            )
+            robot = Robot(str(config_path), str(directory / "settings.conf"))
+
+            parser = configparser.ConfigParser()
+            parser.read(config_path)
+            self.assertEqual(parser.sections(), ["robot_config"])
+            self.assertEqual(parser["robot_config"]["ip"], "192.168.1.10")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import configparser
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 from numpy import ndarray
@@ -46,7 +47,12 @@ class Camera:
     def initialize(self, initial_config_path: str) -> None:
         """Initialize the camera using the default configuration."""
         self.config_parser = configparser.ConfigParser()
-        self.load_config(initial_config_path)
+        config_path = (
+            self.config_path
+            if Path(self.config_path).is_file()
+            else initial_config_path
+        )
+        self.load_config(config_path)
         if self.current_config is None:
             raise RuntimeError("Could not load given camera config while initializing.")
         self.save_config(self.current_config)
@@ -58,22 +64,21 @@ class Camera:
             raise ValueError("Camera must be initialized before saving config.")
 
         config.validate()
-        self.config_parser["camera_config"] = {
+        config_parser = configparser.ConfigParser()
+        config_parser["camera_config"] = {
             key: str(getattr(config, key)) for key in CameraConfig.__dataclass_fields__
         }
 
         with open(self.config_path, "w") as f:
-            self.config_parser.write(f)
+            config_parser.write(f)
+        self.config_parser = config_parser
 
     def load_config(self, config_path: str) -> None:
         """Load and validate the saved camera configuration."""
-        if self.config_parser is None:
-            raise RuntimeError(
-                "Cannot load saved camera configuration before initialization."
-            )
-
-        self.config_parser.read(config_path)
-        config = self.config_parser["camera_config"]
+        config_parser = configparser.ConfigParser()
+        if not config_parser.read(config_path):
+            raise FileNotFoundError(f"Could not read camera config: {config_path}")
+        config = config_parser["camera_config"]
 
         if config == None:
             raise RuntimeError("Tried to load config but it doesn't exist.")
@@ -82,6 +87,7 @@ class Camera:
             **{key: int(config[key]) for key in CameraConfig.__dataclass_fields__}
         )
         self.current_config.validate()
+        self.config_parser = config_parser
 
     def apply_config(self) -> None:
         """Apply the current config to the camera."""
@@ -107,6 +113,7 @@ class Camera:
         for prop, value in (
             (cv2.CAP_PROP_FRAME_WIDTH, self.current_config.cam_width),
             (cv2.CAP_PROP_FRAME_HEIGHT, self.current_config.cam_height),
+            (cv2.CAP_PROP_BUFFERSIZE, 1),
         ):
             if not capture.set(prop, value):
                 capture.release()

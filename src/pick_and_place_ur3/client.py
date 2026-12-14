@@ -1,5 +1,6 @@
 import argparse
 import configparser
+import time
 from pathlib import Path
 
 import cv2
@@ -15,24 +16,23 @@ from .vision.detect import detect_contours
 from .vision.segment import segment
 from .vision.transform import transform_batch
 
-SETTINGS_PATH = Path("settings.conf")
+SETTINGS_PATH = Path("settings.conf").resolve()
+SETTINGS_PARSER = configparser.ConfigParser()
+
+
+def configured_path(option: str) -> Path:
+    paths = SETTINGS_PARSER["file_paths"]
+    path = Path(paths[option]).expanduser()
+    if not path.is_absolute():
+        path = SETTINGS_PATH.parent / path
+    return path.resolve()
 
 
 def start(args) -> None:
     print("Starting client...")
 
-    settings_path = SETTINGS_PATH.resolve()
-    settings_parser = configparser.ConfigParser()
-    if not settings_parser.read(settings_path):
-        raise FileNotFoundError(f"Could not read settings file: {settings_path}")
-
-    paths = settings_parser["file_paths"]
-
-    def configured_path(option: str) -> Path:
-        path = Path(paths[option]).expanduser()
-        if not path.is_absolute():
-            path = settings_path.parent / path
-        return path.resolve()
+    if not SETTINGS_PARSER.read(SETTINGS_PATH):
+        raise FileNotFoundError(f"Could not read settings file: {SETTINGS_PATH}")
 
     model_path = configured_path("model")
     database_path = configured_path("database")
@@ -41,8 +41,8 @@ def start(args) -> None:
     database_path.parent.mkdir(parents=True, exist_ok=True)
     camera_config_path.parent.mkdir(parents=True, exist_ok=True)
 
-    plate_config = settings_parser["plate_config"]
-    vision_config = settings_parser["vision_config"]
+    plate_config = SETTINGS_PARSER["plate_config"]
+    vision_config = SETTINGS_PARSER["vision_config"]
 
     model = Interpreter(
         model_path=str(model_path),
@@ -70,7 +70,7 @@ def start(args) -> None:
 
     try:
         robot._move(robot.current_config.plate_pose)
-        cam.initialize(str(settings_path))
+        cam.initialize(str(SETTINGS_PATH))
         input_shape = model.get_input_details()[0]["shape"]
         crop_height, crop_width = int(input_shape[1]), int(input_shape[2])
 
@@ -83,8 +83,9 @@ def start(args) -> None:
 
         print("Start detecting")
         while True:
-            frame = cam.getFrame()
-
+            for i in range(3):
+                frame = cam.getFrame()
+                time.sleep(0.2)
             segmented = segment(
                 frame,
                 background,
@@ -128,9 +129,8 @@ def start(args) -> None:
                     background,
                 )
 
-                draw_frame(frame, background, segmented, rectangles, classified)
-                print(len(classified))
                 for pick_index in range(len(classified)):
+                    draw_frame(frame, background, segmented, rectangles, classified)
                     rectangle = rectangles[pick_index]
                     (pixel_x, pixel_y), _, _ = rectangle
 
@@ -183,6 +183,7 @@ def start(args) -> None:
                         f"and dropping at bin {bin_number} "
                         f"(x={drop_x:.4f}, y={drop_y:.4f}) m"
                     )
+
                     robot.pick_and_place(
                         x,
                         y,
@@ -201,21 +202,6 @@ def start(args) -> None:
 
 def stop(args: argparse._ArgumentGroup) -> None:
     print("Stopping client...")
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    start_parser = subparsers.add_parser("start", help="Start the Pick&Place client")
-    start_parser.set_defaults(handler=start)
-
-    stop_parser = subparsers.add_parser("stop", help="Stop the Pick&Place client")
-    stop_parser.set_defaults(handler=stop)
-
-    args = parser.parse_args()
-    args.handler(args)
-    return 0
 
 
 def draw_frame(frame, background, segmented, rectangles, ids):
@@ -253,6 +239,57 @@ def draw_frame(frame, background, segmented, rectangles, ids):
         new_image, "Output", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 150, 255), 2
     )
     cv2.imwrite("temp3.jpg", new_image)
-    # cv2.imshow("Output", np.hstack((segmented_image, new_image, background)))
-    # key = cv2.waitKey(1) & 0xFF
-    # return key not in (27, ord("q"), ord("Q"))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    start_parser = subparsers.add_parser("start", help="Start the Pick&Place client")
+    start_parser.set_defaults(handler=start)
+
+    stop_parser = subparsers.add_parser("stop", help="Stop the Pick&Place client")
+    stop_parser.set_defaults(handler=stop)
+
+    stop_parser = subparsers.add_parser(
+        "remove_all_clusters", help="Remove all clusters from the database"
+    )
+    stop_parser.set_defaults(handler=remove_all_clusters)
+
+    stop_parser = subparsers.add_parser("add_bins", help="Add new bins to the database")
+    stop_parser.set_defaults(handler=add_bins)
+
+    args = parser.parse_args()
+    args.handler(args)
+    return 0
+
+
+def remove_all_clusters(args):
+    if not SETTINGS_PARSER.read(SETTINGS_PATH):
+        raise FileNotFoundError(f"Could not read settings file: {SETTINGS_PATH}")
+
+    database_path = configured_path("database")
+    database = Database(database_path)
+
+    print(
+        "Are you sure you want to delete all clusters? This change will be permanent.\n"
+    )
+    if input("Type 'yes' to confirm: ") == "yes":
+        database.remove_all_clusters()
+
+
+def add_bins(args):
+    if not SETTINGS_PARSER.read(SETTINGS_PATH):
+        raise FileNotFoundError(f"Could not read settings file: {SETTINGS_PATH}")
+
+    database_path = configured_path("database")
+    robot_config_path = configured_path("robot_config")
+
+    database = Database(database_path)
+    robot = Robot(robot_config_path, SETTINGS_PATH)
+    robot.connect()
+
+    while input("Press Enter to confirm position or type 'q' to quit: ") != "q":
+        x_m, y_m, *_ = robot.get_tcp_pose()
+        bin_id = database.add_bin(x_m * 1000.0, y_m * 1000.0)
+        print(f"Created bin {bin_id} at position {x_m, y_m}")
