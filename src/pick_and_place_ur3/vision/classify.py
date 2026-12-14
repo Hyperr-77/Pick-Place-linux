@@ -1,18 +1,31 @@
 import cv2
 import numpy as np
+
 from ..database import Database
 
-def classify_objects(feature_vectors: list, database: Database, default_eps: float, rectangles: list, full_image, background_image) -> tuple[list[int], list[int | None]]:
+
+def classify_objects(
+    feature_vectors: list,
+    database: Database,
+    default_eps: float,
+    rectangles: list,
+    full_image,
+    background_image,
+) -> tuple[list[int], list[int | None]]:
     """Classify vectors and save image examples for clusters created from a frame."""
     if rectangles is not None and len(rectangles) != len(feature_vectors):
         raise ValueError("Each feature vector must have a corresponding rectangle")
     if full_image is not None and rectangles is None:
         raise ValueError("Rectangles are required when saving cluster images")
     if full_image is None:
-        raise ValueError("Full frame image required for database modification during object classification")
+        raise ValueError(
+            "Full frame image required for database modification during object classification"
+        )
     if background_image is None:
-        raise ValueError("Background image required for database modification during object classification")
-    
+        raise ValueError(
+            "Background image required for database modification during object classification"
+        )
+
     assigned_clusters = []
     assigned_bins = []
     clusters = []
@@ -34,7 +47,10 @@ def classify_objects(feature_vectors: list, database: Database, default_eps: flo
         best_eps = default_eps
         for cluster_id, eps, cluster_vector in clusters:
             if cluster_vector.shape != vector.shape:
-                raise ValueError(f"Cluster {cluster_id} has {cluster_vector.size} features; "f"received {vector.size}")
+                raise ValueError(
+                    f"Cluster {cluster_id} has {cluster_vector.size} features; "
+                    f"received {vector.size}"
+                )
             cluster_length = np.linalg.norm(cluster_vector)
             if cluster_length == 0:
                 continue
@@ -49,9 +65,11 @@ def classify_objects(feature_vectors: list, database: Database, default_eps: flo
             assigned_cluster = best_match_cluster
         else:
             # Add a new cluster to the cluster table in the database
-            assigned_cluster = database.add_cluster(vector.astype(np.float32).tobytes(), default_eps)
+            assigned_cluster = database.add_cluster(
+                vector.astype(np.float32).tobytes(), default_eps
+            )
             clusters.append((assigned_cluster, default_eps, vector.copy()))
-            
+
             # Extract preview image from full image
             corners = cv2.boxPoints(rectangles[index]).astype(int)
             x, y, width, height = cv2.boundingRect(corners)
@@ -68,11 +86,20 @@ def classify_objects(feature_vectors: list, database: Database, default_eps: flo
             background_ok, background_bytes = cv2.imencode(".jpg", background_image)
 
             if not preview_ok or not full_ok or not background_ok:
-                raise RuntimeError("Failed to encode images during database preperation")
+                raise RuntimeError(
+                    "Failed to encode images during database preperation"
+                )
 
             # Add new cluster data to the ui-data table in the database
-            if not database.add_ui(assigned_cluster, preview_bytes.tobytes(), full_bytes.tobytes(), background_bytes.tobytes()):
-                raise RuntimeError(f"Failed to save UI images for cluster {assigned_cluster}")
+            if not database.add_ui(
+                assigned_cluster,
+                preview_bytes.tobytes(),
+                full_bytes.tobytes(),
+                background_bytes.tobytes(),
+            ):
+                raise RuntimeError(
+                    f"Failed to save UI images for cluster {assigned_cluster}"
+                )
 
         assigned_clusters.append(assigned_cluster)
         bin_data = database.get_bin(assigned_cluster)

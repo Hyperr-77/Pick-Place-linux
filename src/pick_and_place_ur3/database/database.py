@@ -1,7 +1,9 @@
 import sqlite3
 
-class Database():
+
+class Database:
     """Database class that handles all stored data"""
+
     def __init__(self, database_path: str) -> None:
         """Initialize parameters"""
         self.path = database_path
@@ -44,11 +46,15 @@ class Database():
         self._initialize_database()
         return self.cursor
 
-    def __exit__(self, exception_type, exception_value, exception_traceback) -> bool | None:
+    def __exit__(
+        self, exception_type, exception_value, exception_traceback
+    ) -> bool | None:
         """Handle transactions and close the connection"""
         if self.connection and self.cursor:
             if exception_type is not None:
-                print(f"Error detected when closing database: {exception_value}. Rolling back changes.")
+                print(
+                    f"Error detected when closing database: {exception_value}. Rolling back changes."
+                )
                 self.connection.rollback()
             else:
                 self.connection.commit()
@@ -56,17 +62,25 @@ class Database():
             self.cursor.close()
             self.connection.close()
         return False
-    
+
     def add_cluster(self, vector: bytes, eps: float) -> int:
         """Add a new cluster to the database, returns the new cluster id"""
         with self as cursor:
-            cursor.execute("INSERT INTO clusters (eps, vector) VALUES (?, ?)", (eps, vector))
+            cursor.execute(
+                "INSERT INTO clusters (eps, vector) VALUES (?, ?)", (eps, vector)
+            )
             return cursor.lastrowid if cursor.lastrowid is not None else 0
 
     def update_cluster(self, cluster_id: int, eps: float) -> bool:
         """Change eps value of cluster with id: (cluster_id)"""
         with self as cursor:
-            cursor.execute("UPDATE clusters SET eps = ? WHERE id = ?", (eps, cluster_id,))
+            cursor.execute(
+                "UPDATE clusters SET eps = ? WHERE id = ?",
+                (
+                    eps,
+                    cluster_id,
+                ),
+            )
             return cursor.rowcount > 0
 
     def remove_cluster(self, cluster_id: int) -> bool:
@@ -93,13 +107,14 @@ class Database():
         """Stream all clusters in the database one by one"""
         with self as cursor:
             cursor.execute("SELECT * FROM clusters")
-            for row in cursor:
-                yield row
+            yield from cursor
 
     def add_bin(self, center_x, center_y) -> int:
         """Add a bin to the database, returns the new bin id"""
         with self as cursor:
-            cursor.execute("INSERT INTO bin_data (x, y) VALUES (?, ?)", (center_x, center_y))
+            cursor.execute(
+                "INSERT INTO bin_data (x, y) VALUES (?, ?)", (center_x, center_y)
+            )
             return cursor.lastrowid if cursor.lastrowid is not None else 0
 
     def update_bin_position(self, bin_id: int, x: float, y: float) -> bool:
@@ -110,20 +125,6 @@ class Database():
                 (x, y, bin_id),
             )
             return cursor.rowcount == 1
-
-    def ensure_bin_count(self, bin_count: int) -> None:
-        """Add unassigned bins until the database contains at least bin_count bins."""
-        if bin_count < 1:
-            raise ValueError("bin_count must be at least 1.")
-
-        with self as cursor:
-            cursor.execute("SELECT COUNT(*) AS count FROM bin_data")
-            missing_count = bin_count - cursor.fetchone()["count"]
-            if missing_count > 0:
-                cursor.executemany(
-                    "INSERT INTO bin_data (x, y) VALUES (NULL, NULL)",
-                    [()] * missing_count,
-                )
 
     def remove_bin(self, bin_id: int) -> bool:
         """Remove a bin from the database with id (bin_id)"""
@@ -137,30 +138,31 @@ class Database():
             cursor.execute("SELECT * FROM bin_data WHERE cluster_id = ?", (cluster_id,))
             return cursor.fetchone()
 
-    def subscribe_bin(self, cluster_id: int, max_bin_id: int | None = None) -> int:
+    def subscribe_bin(self, cluster_id: int) -> int:
         """Subscribe a cluster to a unassigned bin"""
         with self as cursor:
-            query = "SELECT id FROM bin_data WHERE cluster_id IS NULL"
-            parameters = ()
-            if max_bin_id is not None:
-                query += " AND id <= ?"
-                parameters = (max_bin_id,)
-            query += " ORDER BY id LIMIT 1"
-            cursor.execute(query, parameters)
+            cursor.execute("SELECT id FROM bin_data WHERE cluster_id IS NULL")
             bin_row = cursor.fetchone()
             if bin_row is None:
                 return 0
-            cursor.execute("UPDATE bin_data SET cluster_id = ? WHERE id = ?", (cluster_id, bin_row["id"]))
+            cursor.execute(
+                "UPDATE bin_data SET cluster_id = ? WHERE id = ?",
+                (cluster_id, bin_row["id"]),
+            )
             return bin_row["id"] if cursor.rowcount > 0 else -1
-        
+
     def unsubscribe_bin(self, cluster_id: int) -> bool:
         """Unsubscribe a cluster from a bin"""
         with self as cursor:
-            cursor.execute("SELECT id FROM bin_data WHERE cluster_id = ?", (cluster_id,))
+            cursor.execute(
+                "SELECT id FROM bin_data WHERE cluster_id = ?", (cluster_id,)
+            )
             bin_row = cursor.fetchone()
             if bin_row is None:
                 return False
-            cursor.execute("UPDATE bin_data SET cluster_id = NULL WHERE id = ?", (bin_row["id"],))
+            cursor.execute(
+                "UPDATE bin_data SET cluster_id = NULL WHERE id = ?", (bin_row["id"],)
+            )
             return cursor.rowcount > 0
 
     def add_ui(self, cluster_id: int, prev_image, full_image, background_image) -> int:
@@ -192,5 +194,4 @@ class Database():
         """Stream all UI data objects in the database one by one"""
         with self as cursor:
             cursor.execute("SELECT * FROM ui_data ORDER BY cluster_id, id")
-            for row in cursor:
-                yield row
+            yield from cursor

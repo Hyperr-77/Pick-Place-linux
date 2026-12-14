@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pick_and_place_ur3.robot import Robot, Workplane
-from pick_and_place_ur3.robot.robot import calibrate_main
+from pick_and_place_ur3.robot import Robot
+from pick_and_place_ur3.robot.robot_oud import calibrate_main
 
 
 class FakeControl:

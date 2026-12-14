@@ -1,25 +1,15 @@
 import configparser
 from dataclasses import dataclass
+
 import cv2
-import os
 from numpy import ndarray
 
-
-_CAMERA_KEYS = (
-    "cam_index",
-    "cam_width",
-    "cam_height",
-    "crop_x",
-    "crop_y",
-    "crop_width",
-    "crop_height",
-)
 
 @dataclass(frozen=True)
 class CameraConfig:
     """Store and validate camera settings."""
 
-    cam_index: int
+    cam_index: int | str
     cam_width: int
     cam_height: int
     crop_x: int
@@ -29,12 +19,12 @@ class CameraConfig:
 
     def validate(self) -> None:
         """Check that camera and crop settings are within valid bounds."""
-        if self.cam_index < 0:
-            raise ValueError("cam_index must be non-negative")
+        if (type(self.cam_index) is not str) & (self.cam_index < 0):
+            raise ValueError("cam_index must be positive")
         if self.cam_width <= 0 or self.cam_height <= 0:
             raise ValueError("camera width and height must be positive")
         if self.crop_x < 0 or self.crop_y < 0:
-            raise ValueError("crop offsets must be non-negative")
+            raise ValueError("crop offsets must be positive")
         if self.crop_width <= 0 or self.crop_height <= 0:
             raise ValueError("crop dimensions must be positive")
         if self.crop_x + self.crop_width > self.cam_width:
@@ -42,12 +32,13 @@ class CameraConfig:
         if self.crop_y + self.crop_height > self.cam_height:
             raise ValueError("crop exceeds frame height")
 
+
 class Camera:
     capture: cv2.VideoCapture | None = None
 
     def __init__(self, config_path: str) -> None:
         """Initialize camera configuration and capture state."""
-        self.config_path = config_path
+        self.config_path: str = config_path
 
         self.config_parser: configparser.ConfigParser | None = None
         self.current_config: CameraConfig | None = None
@@ -57,34 +48,38 @@ class Camera:
         self.config_parser = configparser.ConfigParser()
         self.load_config(initial_config_path)
         if self.current_config is None:
-            raise RuntimeError("Could not propperly load given camera config while initializing.")
+            raise RuntimeError("Could not load given camera config while initializing.")
         self.save_config(self.current_config)
         self.apply_config()
 
     def save_config(self, config: CameraConfig) -> None:
         """Save the current camera configuration to the config file."""
         if config is None or self.config_parser is None:
-            raise ValueError(f"Camera must be initialized before saving config.")
+            raise ValueError("Camera must be initialized before saving config.")
 
         config.validate()
-        self.config_parser["camera_config"] = {key: str(getattr(config, key)) for key in _CAMERA_KEYS}
-        
+        self.config_parser["camera_config"] = {
+            key: str(getattr(config, key)) for key in CameraConfig.__dataclass_fields__
+        }
+
         with open(self.config_path, "w") as f:
             self.config_parser.write(f)
 
     def load_config(self, config_path: str) -> None:
         """Load and validate the saved camera configuration."""
         if self.config_parser is None:
-            raise RuntimeError("Cannot load saved camera configuration before initialization.")
+            raise RuntimeError(
+                "Cannot load saved camera configuration before initialization."
+            )
 
         self.config_parser.read(config_path)
         config = self.config_parser["camera_config"]
 
         if config == None:
             raise RuntimeError("Tried to load config but it doesn't exist.")
-        
+
         self.current_config = CameraConfig(
-            **{key: int(config[key]) for key in _CAMERA_KEYS}
+            **{key: int(config[key]) for key in CameraConfig.__dataclass_fields__}
         )
         self.current_config.validate()
 
@@ -101,10 +96,9 @@ class Camera:
 
         capture = cv2.VideoCapture(self.current_config.cam_index)
         if not capture.isOpened():
-        
             capture.release()
             raise RuntimeError(f"Could not open camera {self.current_config.cam_index}")
-        
+
         mjpg = cv2.VideoWriter_fourcc(*"MJPG")
         if not capture.set(cv2.CAP_PROP_FOURCC, mjpg):
             capture.release()
@@ -112,12 +106,12 @@ class Camera:
 
         for prop, value in (
             (cv2.CAP_PROP_FRAME_WIDTH, self.current_config.cam_width),
-            (cv2.CAP_PROP_FRAME_HEIGHT, self.current_config.cam_height)
+            (cv2.CAP_PROP_FRAME_HEIGHT, self.current_config.cam_height),
         ):
             if not capture.set(prop, value):
                 capture.release()
                 raise RuntimeError(f"Could not set camera property {prop}")
-        
+
         actual_width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
         actual_height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
         requested_size = (self.current_config.cam_width, self.current_config.cam_height)
@@ -132,7 +126,11 @@ class Camera:
 
     def getFrame(self) -> ndarray:
         """Read and return a cropped frame from the camera."""
-        if self.current_config is None or self.capture is None or Camera.capture is None:
+        if (
+            self.current_config is None
+            or self.capture is None
+            or Camera.capture is None
+        ):
             raise RuntimeError("Camera must be initialized before reading")
 
         success, frame = Camera.capture.read()
@@ -143,7 +141,7 @@ class Camera:
         y = self.current_config.crop_y
         width = self.current_config.crop_width
         height = self.current_config.crop_height
-        cropped_frame = frame[y:y + height, x:x + width]
+        cropped_frame = frame[y : y + height, x : x + width]
         if cropped_frame.size == 0:
             raise RuntimeError("Camera frame is smaller than the configured crop")
         return cropped_frame
@@ -157,5 +155,8 @@ class Camera:
     def __exit__(self, exception_type, exception_value, exception_traceback) -> None:
         """Apply the current configuration when leaving a context manager block."""
         if exception_type is not None:
-            print(f"Error detected before saving camera config: {exception_value}. Changes are not saved.")
+            print(
+                f"Error detected before saving camera config: {exception_value}. Changes are not saved."
+            )
+        self.current_config.validate()
         self.apply_config()

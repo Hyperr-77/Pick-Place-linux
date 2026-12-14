@@ -1,19 +1,19 @@
-import cv2
-import numpy as np
 import argparse
 import configparser
 from pathlib import Path
+
+import cv2
+import numpy as np
 from tflite_runtime.interpreter import Interpreter
 
 from .camera import Camera
 from .database import Database
 from .plate import Plate
-from .robot import Robot
-from .vision.segment import segment
-from .vision.detect import detect_contours
-from .vision.transform import transform_batch
+from .robot import Robot, calibrate_robot
 from .vision.classify import classify_objects
-
+from .vision.detect import detect_contours
+from .vision.segment import segment
+from .vision.transform import transform_batch
 
 SETTINGS_PATH = Path("settings.conf")
 
@@ -44,41 +44,35 @@ def start(args) -> None:
     plate_config = settings_parser["plate_config"]
     vision_config = settings_parser["vision_config"]
 
-    bin_count = settings_parser["bin_config"].getint("bin_count")
-    if bin_count < 1:
-        raise ValueError("bin_config.bin_count must be at least 1.")
-
     model = Interpreter(
         model_path=str(model_path),
-        num_threads=4, # Optimal for raspberry pi
+        num_threads=4,  # Optimal for raspberry pi
     )
     model.allocate_tensors()
 
     database = Database(str(database_path))
-    database.ensure_bin_count(bin_count)
 
     cam = Camera(str(camera_config_path))
     plate = Plate(
-        plate_config.getfloat("length"),
-        plate_config.getfloat("width"),
+        plate_config.getfloat("length", 0),
+        plate_config.getfloat("width", 0),
     )
-    robot = Robot(
-        str(robot_config_path),
-    )
-    robot.initialize(settings_path)
-    clearance = robot.config.pick_clearance
+    robot = Robot(str(robot_config_path), str(SETTINGS_PATH))
+    clearance = robot.current_config.pick_clearance
+
+    robot.connect()
+    try:
+        robot._require_calibrated()
+    except ValueError:
+        print("Robot has not been calibrated yet, starting calibration...")
+        calibrate_robot(robot)
+        return
 
     try:
-        robot.connect()
-        robot._move(robot.rest_pose[:3], robot.rest_pose[3:])
-        robot._close_gripper()
-        if robot.workplane is None or robot.rest_pose is None:
-            print("No complete robot plate calibration; starting calibration.")
-            robot.get_plane()
+        robot._move(robot.current_config.plate_pose)
         cam.initialize(str(settings_path))
         input_shape = model.get_input_details()[0]["shape"]
         crop_height, crop_width = int(input_shape[1]), int(input_shape[2])
-
 
         print("Waiting for camera calibration...")
         for _ in range(50):
@@ -89,14 +83,13 @@ def start(args) -> None:
 
         print("Start detecting")
         while True:
-            for _ in range(20):
-                frame = cam.getFrame()
+            frame = cam.getFrame()
 
             segmented = segment(
                 frame,
                 background,
                 vision_config.getint("low", fallback=0),
-                vision_config.getint("high", fallback=255)
+                vision_config.getint("high", fallback=255),
             )
 
             detected, rectangles = detect_contours(
@@ -111,11 +104,17 @@ def start(args) -> None:
                 object_crops = []
                 for contour in detected:
                     x, y, width, height = cv2.boundingRect(contour)
-                    crop = frame[y:y + height, x:x + width]
+                    crop = frame[y : y + height, x : x + width]
                     if crop.size == 0:
-                        raise ValueError("Detected contour produced an empty image crop")
+                        raise ValueError(
+                            "Detected contour produced an empty image crop"
+                        )
                     object_crops.append(
-                        cv2.resize(crop, (crop_width, crop_height), interpolation=cv2.INTER_AREA)
+                        cv2.resize(
+                            crop,
+                            (crop_width, crop_height),
+                            interpolation=cv2.INTER_AREA,
+                        )
                     )
 
                 transformed = transform_batch(object_crops, model)
@@ -126,11 +125,11 @@ def start(args) -> None:
                     vision_config.getfloat("default_eps", fallback=100),
                     rectangles,
                     frame,
-                    background
+                    background,
                 )
 
                 draw_frame(frame, background, segmented, rectangles, classified)
-
+                print(len(classified))
                 for pick_index in range(len(classified)):
                     rectangle = rectangles[pick_index]
                     (pixel_x, pixel_y), _, _ = rectangle
@@ -158,7 +157,7 @@ def start(args) -> None:
                     cluster_id = classified[pick_index]
                     bin_data = database.get_bin(cluster_id)
                     if bin_data is None:
-                        bin_number = database.subscribe_bin(cluster_id, bin_count)
+                        bin_number = database.subscribe_bin(cluster_id)
                         if bin_number <= 0:
                             raise RuntimeError(
                                 f"No available bin for cluster {cluster_id}."
@@ -199,28 +198,25 @@ def start(args) -> None:
             Camera.capture.release()
             Camera.capture = None
 
+
 def stop(args: argparse._ArgumentGroup) -> None:
     print("Stopping client...")
+
 
 def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    start_parser = subparsers.add_parser(
-        "start",
-        help="Start the Pick&Place client"
-    )
+    start_parser = subparsers.add_parser("start", help="Start the Pick&Place client")
     start_parser.set_defaults(handler=start)
 
-    stop_parser = subparsers.add_parser(
-        "stop",
-        help="Stop the Pick&Place client"
-    )
+    stop_parser = subparsers.add_parser("stop", help="Stop the Pick&Place client")
     stop_parser.set_defaults(handler=stop)
 
     args = parser.parse_args()
     args.handler(args)
     return 0
+
 
 def draw_frame(frame, background, segmented, rectangles, ids):
     if len(rectangles) != len(ids):
@@ -241,13 +237,22 @@ def draw_frame(frame, background, segmented, rectangles, ids):
             cv2.FONT_HERSHEY_SIMPLEX,
             1,
             (255, 0, 0),
-            2
+            2,
         )
 
-    cv2.putText(segmented_image, "Segmented", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 150, 255), 2)
-    cv2.putText(new_image, "Output", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 150, 255), 2)
+    cv2.putText(
+        segmented_image,
+        "Segmented",
+        (10, 30),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        1,
+        (0, 150, 255),
+        2,
+    )
+    cv2.putText(
+        new_image, "Output", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 150, 255), 2
+    )
     cv2.imwrite("temp3.jpg", new_image)
-    #cv2.imshow("Output", np.hstack((segmented_image, new_image, background)))
-    #key = cv2.waitKey(1) & 0xFF
-    #return key not in (27, ord("q"), ord("Q"))
-    return
+    # cv2.imshow("Output", np.hstack((segmented_image, new_image, background)))
+    # key = cv2.waitKey(1) & 0xFF
+    # return key not in (27, ord("q"), ord("Q"))

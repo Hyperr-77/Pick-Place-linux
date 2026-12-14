@@ -1,10 +1,12 @@
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
-class Plate():
+
+class Plate:
     """Plate class for controlling the plate"""
+
     def __init__(self, length: float, width: float) -> None:
         self.tilt_x = 0.5
         self.tilt_y = 0.5
@@ -24,7 +26,9 @@ class Plate():
     def set_vibrate(self, mode: bool) -> None:
         self.vibrating = mode
 
-    def pixel_to_position(self, pixel_x: int, pixel_y: int, image_width: int, image_height: int) -> tuple[float, float]:
+    def pixel_to_position(
+        self, pixel_x: int, pixel_y: int, image_width: int, image_height: int
+    ) -> tuple[float, float]:
         """Map image top-left to plate origin; horizontal is length, vertical is width."""
         x = pixel_x / image_width * self.length
         y = pixel_y / image_height * self.width
@@ -47,7 +51,9 @@ class Plate():
             try:
                 point = tuple(float(value) for value in corner)
             except (TypeError, ValueError) as error:
-                raise ValueError("Rectangle corners must be finite x/y pairs.") from error
+                raise ValueError(
+                    "Rectangle corners must be finite x/y pairs."
+                ) from error
             if len(point) != 2 or not all(math.isfinite(value) for value in point):
                 raise ValueError("Rectangle corners must be finite x/y pairs.")
             points.append(point)
